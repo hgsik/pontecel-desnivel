@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PonteCel Desnível</title>
+<meta name="description" content="Mede o desnível, a distância e a inclinação entre dois pontos no mapa.">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --teal: #0f766e; --teal-dark: #0b4f4a; --ink: #1f2937; --muted: #6b7280; --gold: #fde047; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #f3f4f6; }
+  body { display: flex; flex-direction: column; }
+  header { background: var(--teal); color: #fff; padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; }
+  header h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+  header p { margin: 2px 0 0; font-size: .85rem; opacity: .9; }
+  #map { flex: 1; min-height: 45vh; }
+  .panel { background: #fff; padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); box-shadow: 0 -4px 16px rgba(0,0,0,.08); border-radius: 16px 16px 0 0; margin-top: -12px; position: relative; z-index: 500; }
+  .steps { font-size: .9rem; color: var(--muted); margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 12px; }
+  .card small { display: block; color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; }
+  .card strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+  .card.big { grid-column: 1 / -1; background: #ecfdf5; border-color: #a7f3d0; }
+  .card.big strong { font-size: 1.8rem; color: var(--teal-dark); }
+  .pt-a { color: #dc2626; } .pt-b { color: #2563eb; }
+  .actions { display: flex; gap: 10px; margin-top: 12px; }
+  button { flex: 1; border: 0; border-radius: 12px; padding: 12px; font-size: .95rem; font-weight: 600; cursor: pointer; }
+  #reset { background: #e5e7eb; color: var(--ink); }
+  #locate { background: var(--teal); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { font-size: .75rem; color: var(--muted); margin: 10px 0 0; line-height: 1.4; }
+  .error { color: #b91c1c; font-size: .85rem; margin-top: 8px; min-height: 1em; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PonteCel Desnível</h1>
+  <p>Toque no mapa para marcar o ponto A e depois o ponto B.</p>
+</header>
+
+<div id="map" aria-label="Mapa"></div>
+
+<section class="panel">
+  <p class="steps" id="steps">Passo 1: toque no ponto A.</p>
+
+  <div class="grid">
+    <div class="card"><small><span class="pt-a">●</span> Altitude A</small><strong id="altA">—</strong></div>
+    <div class="card"><small><span class="pt-b">●</span> Altitude B</small><strong id="altB">—</strong></div>
+    <div class="card big"><small>Desnível (B − A)</small><strong id="dh">—</strong></div>
+    <div class="card"><small>Distância</small><strong id="dist">—</strong></div>
+    <div class="card"><small>Inclinação média</small><strong id="slope">—</strong></div>
+  </div>
+
+  <div class="error" id="error"></div>
+
+  <div class="actions">
+    <button id="locate" type="button">Usar minha posição como A</button>
+    <button id="reset" type="button">Limpar</button>
+  </div>
+
+  <p class="note">A altitude vem de um modelo de terreno (Copernicus DEM, cerca de 90 m de resolução) e representa o chão, não prédios ou árvores. A precisão costuma ficar entre 1 e 5 m. Requer internet.</p>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const R = 6371000;
+  const map = L.map('map', { zoomControl: true }).setView([-15.78, -47.93], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+
+  const state = { A: null, B: null, markers: { A: null, B: null } };
+
+  const $ = id => document.getElementById(id);
+  const fmtM = v => (v === null || v === undefined) ? '—' : `${v.toFixed(1).replace('.', ',')} m`;
+  const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(2).replace('.', ',')} km` : `${m.toFixed(0)} m`;
+  const fmtSlope = (dh, d) => {
+    if (dh === null || !d) return '—';
+    const pct = (dh / d) * 100;
+    return `${pct >= 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')} %`;
+  };
+  const fmtDh = dh => dh === null ? '—' : `${dh >= 0 ? '+' : ''}${dh.toFixed(1).replace('.', ',')} m`;
+
+  // Distância horizontal entre dois pontos (fórmula de Haversine)
+  function haversine(a, b) {
+    const toRad = x => x * Math.PI / 180;
+    const p1 = toRad(a.lat), p2 = toRad(b.lat);
+    const dp = p2 - p1, dl = toRad(b.lng - a.lng);
+    const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  // Altitude do terreno via Open-Meteo (sem chave de API). Aceita vários pontos numa chamada.
+  // Busca com tempo limite (evita ficar com "…" para sempre)
+  async function getJson(url, ms = 10000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Fonte 1: Open-Meteo. Fonte 2 (reserva): OpenTopoData (SRTM 90 m).
+  async function fetchElevations(points) {
+    try {
+      const lat = points.map(p => p.lat.toFixed(5)).join(',');
+      const lng = points.map(p => p.lng.toFixed(5)).join(',');
+      const data = await getJson(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`);
+      if (!Array.isArray(data.elevation)) throw new Error('resposta inválida');
+      return data.elevation;
+    } catch (e1) {
+      const locs = points.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+      try {
+        const data = await getJson(`https://api.opentopodata.org/v1/srtm90m?locations=${locs}`);
+        return data.results.map(r => r.elevation);
+      } catch (e2) {
+        throw new Error('Não foi possível obter a altitude agora.');
+      }
+    }
+  }
+
+  function makeIcon(label, color) {
+    return L.divIcon({
+      className: '',
+      html: `<div style="background:${color};color:#fff;width:26px;height:26px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font:700 12px system-ui;">${label}</div>`,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
+    });
+  }
+
+  function setMarker(key, latlng) {
+    const color = key === 'A' ? '#dc2626' : '#2563eb';
+    if (state.markers[key]) {
+      state.markers[key].setLatLng(latlng);
+    } else {
+      state.markers[key] = L.marker(latlng, { icon: makeIcon(key, color), draggable: true }).addTo(map);
+      state.markers[key].on('dragend', e => {
+        const p = e.target.getLatLng();
+        state[key] = { lat: p.lat, lng: p.lng, alt: null };
+        recalc();
+      });
+    }
+  }
+
+  let busy = 0;
+  let seq = 0;
+  async function recalc() {
+    const mySeq = ++seq;
+    const { A, B } = state;
+    $('error').textContent = '';
+
+    if (!A || !B) {
+      $('altA').textContent = A ? '…' : '—';
+      $('altB').textContent = B ? '…' : '—';
+      $('dh').textContent = '—';
+      $('dist').textContent = '—';
+      $('slope').textContent = '—';
+      $('steps').textContent = !A ? 'Passo 1: toque no ponto A.' : 'Passo 2: toque no ponto B.';
+      if (A && !B) {
+        try {
+          const [altA] = await fetchElevations([A]);
+          if (mySeq === seq) { A.alt = altA; $('altA').textContent = fmtM(altA); }
+        } catch (e) { if (mySeq === seq) $('error').textContent = e.message; }
+      }
+      return;
+    }
+
+    $('steps').textContent = 'Pronto. Arraste os pinos para ajustar, ou toque de novo para recomeçar.';
+    $('altA').textContent = '…';
+    $('altB').textContent = '…';
+    busy++;
+    try {
+      const need = [A, B].filter(p => p.alt === null || p.alt === undefined);
+      if (need.length) {
+        const elevs = await fetchElevations(need);
+        need.forEach((p, i) => { p.alt = elevs[i]; });
+      }
+      if (mySeq !== seq) return;
+      const d = haversine(A, B);
+      const dh = B.alt - A.alt;
+      $('altA').textContent = fmtM(A.alt);
+      $('altB').textContent = fmtM(B.alt);
+      $('dh').textContent = fmtDh(dh);
+      $('dist').textContent = fmtDist(d);
+      $('slope').textContent = fmtSlope(dh, d);
+    } catch (e) {
+      if (mySeq === seq) $('error').textContent = e.message + ' Verifique a conexão e toque de novo.';
+    } finally {
+      busy--;
+    }
+  }
+
+  map.on('click', e => {
+    const p = { lat: e.latlng.lat, lng: e.latlng.lng, alt: null };
+    if (!state.A || (state.A && state.B)) {
+      // Começa nova medição: ponto A novo, B limpo
+      state.B = null;
+      if (state.markers.B) { map.removeLayer(state.markers.B); state.markers.B = null; }
+      state.A = p;
+      setMarker('A', e.latlng);
+    } else {
+      state.B = p;
+      setMarker('B', e.latlng);
+    }
+    recalc();
+  });
+
+  $('reset').addEventListener('click', () => {
+    ['A', 'B'].forEach(k => { if (state.markers[k]) { map.removeLayer(state.markers[k]); state.markers[k] = null; } });
+    state.A = null; state.B = null;
+    seq++;
+    $('error').textContent = '';
+    $('altA').textContent = '—'; $('altB').textContent = '—';
+    $('dh').textContent = '—'; $('dist').textContent = '—'; $('slope').textContent = '—';
+    $('steps').textContent = 'Passo 1: toque no ponto A.';
+  });
+
+  $('locate').addEventListener('click', () => {
+    if (!navigator.geolocation) { $('error').textContent = 'GPS indisponível neste aparelho.'; return; }
+    $('error').textContent = '';
+    navigator.geolocation.getCurrentPosition(pos => {
+      const latlng = L.latLng(pos.coords.latitude, pos.coords.longitude);
+      map.setView(latlng, 16);
+      state.B = null;
+      if (state.markers.B) { map.removeLayer(state.markers.B); state.markers.B = null; }
+      state.A = { lat: latlng.lat, lng: latlng.lng, alt: null };
+      setMarker('A', latlng);
+      recalc();
+    }, () => {
+      $('error').textContent = 'Não foi possível obter a sua posição. Verifique a permissão de localização.';
+    }, { enableHighAccuracy: true, timeout: 10000 });
+  });
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
