@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador de inundação · PonteCel Desnível</title>
+<meta name="description" content="Simulador de estudo: até onde a água do mar chegaria em cada nível.">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --teal: #0f766e; --teal-dark: #0b4f4a; --ink: #1f2937; --muted: #6b7280; --gold: #fde047; --agua: #2563eb; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #f3f4f6; }
+  body { display: flex; flex-direction: column; }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  header { background: var(--teal); color: #fff; padding: calc(env(safe-area-inset-top) + 10px) 12px 10px; display: flex; align-items: center; gap: 10px; }
+  .voltar { color: #fff; text-decoration: none; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35); border-radius: 10px; padding: 6px 10px; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+  header h1 { margin: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.2; }
+  header p { margin: 1px 0 0; font-size: .78rem; opacity: .9; }
+
+  #map { flex: 1; min-height: 34vh; }
+  .agua-overlay { image-rendering: pixelated; }
+  .panel { background: #fff; padding: 12px 16px calc(env(safe-area-inset-bottom) + 14px); box-shadow: 0 -4px 16px rgba(0,0,0,.08); border-radius: 16px 16px 0 0; margin-top: -12px; position: relative; z-index: 500; max-height: 62vh; overflow-y: auto; }
+  .area-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .area-row b { font-size: .95rem; }
+  .area-row small { color: var(--muted); font-size: .75rem; text-align: right; }
+  .status { font-size: .85rem; color: var(--muted); margin: 6px 0 0; min-height: 1.2em; }
+  .status.erro { color: #b91c1c; }
+  .barra { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .barra[hidden] { display: none; }
+  .barra div { height: 100%; width: 0; background: var(--teal); transition: width .2s; }
+
+  .nivel { margin-top: 12px; }
+  .nivel label { display: flex; justify-content: space-between; align-items: baseline; font-size: .85rem; color: var(--muted); }
+  .nivel label strong { font-size: 1.5rem; color: var(--agua); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; margin: 8px 0 0; accent-color: var(--agua); height: 28px; }
+  .escala { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .card { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 8px 12px; }
+  .card small { display: block; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; }
+  .card strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+  .card.big { grid-column: 1 / -1; background: #eff6ff; border-color: #bfdbfe; }
+  .card.big strong { font-size: 1.6rem; color: #1d4ed8; }
+
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .actions button { flex: 1; border: 0; border-radius: 12px; padding: 12px 6px; font-size: .88rem; font-weight: 600; }
+  #animar { background: var(--agua); color: #fff; }
+  #areaVisivel { background: var(--teal); color: #fff; }
+  #areaPadrao { background: #e5e7eb; color: var(--ink); }
+
+  .aviso { margin-top: 12px; background: #fef3c7; border: 1px solid #fcd34d; color: #78350f; border-radius: 12px; padding: 10px 12px; font-size: .8rem; line-height: 1.4; }
+  .aviso b { display: block; margin-bottom: 2px; }
+  .note { font-size: .74rem; color: var(--muted); margin: 10px 0 0; line-height: 1.4; }
+  .layer-btn { background: #fff; color: var(--ink); border: 2px solid rgba(0,0,0,.2); border-radius: 8px; padding: 7px 10px; font: 600 .8rem system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .legenda { background: rgba(255,255,255,.92); border-radius: 8px; padding: 6px 8px; font: .75rem system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .legenda i { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 5px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <a class="voltar" href="index.html">‹ Desnível</a>
+  <div>
+    <h1>Simulador de inundação</h1>
+    <p>Estudo: até onde a água do mar chegaria em cada nível</p>
+  </div>
+</header>
+
+<div id="map" aria-label="Mapa"></div>
+
+<section class="panel">
+  <div class="area-row"><b id="areaNome">—</b><small id="areaGrade"></small></div>
+  <p class="status" id="status"></p>
+  <div class="barra" id="barra" hidden><div id="barraFill"></div></div>
+
+  <div class="nivel">
+    <label for="nivel">Nível da água acima do mar <strong id="nivelTxt">0 m</strong></label>
+    <input id="nivel" type="range" min="0" max="30" step="0.5" value="0" disabled>
+    <div class="escala"><span>0 m</span><span>10 m</span><span>20 m</span><span>30 m</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="card big"><small>Área de terra alagada</small><strong id="areaAlagada">—</strong></div>
+    <div class="card"><small>Pontos alagados</small><strong id="pontosAlagados">—</strong></div>
+    <div class="card"><small>Da terra da área</small><strong id="pctAlagada">—</strong></div>
+  </div>
+
+  <div class="actions">
+    <button id="animar" type="button" disabled>Animar</button>
+    <button id="areaVisivel" type="button">Simular área visível</button>
+    <button id="areaPadrao" type="button">Parnaíba</button>
+  </div>
+
+  <div class="aviso"><b>Estudo, não previsão.</b>Não use para decisões de evacuação. Em emergência, siga a Defesa Civil (telefone 199).</div>
+
+  <p class="note">Método "banheira" com conectividade: alaga só o terreno abaixo do nível escolhido que tem ligação com o mar. Não considera ondas, maré, velocidade da água, barreiras, construções ou defesas costeiras. As altitudes vêm de um modelo de terreno com cerca de 90 m de resolução e erro de 1 a 5 m, e a grade simplifica ainda mais. Toque no mapa para ver a altitude de um ponto.</p>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  // Área padrão do estudo: Parnaíba e a costa até Luís Correia (PI). Passo de 0,005° ≈ 550 m.
+  const PADRAO = { nome: 'Parnaíba e Luís Correia (PI)', s: -2.98, n: -2.80, w: -41.85, e: -41.60, step: 0.005, padrao: true };
+  const MAX_LADO = 45;            // grade de no máximo ~45 × 45 pontos para a área visível
+  const MAX_SPAN = 1.5;           // área visível de no máximo 1,5° (~165 km) de lado
+  const CACHE_PREFIXO = 'pd-grade-v1-';
+  const CACHE_MAX = 6;
+
+  const $ = id => document.getElementById(id);
+  const num = (v, casas) => v.toFixed(casas).replace('.', ',');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  const map = L.map('map', { zoomControl: true });
+
+  // ---------- Camadas (mesma escolha do app principal) ----------
+  const camadas = {
+    mapa: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }),
+    satelite: L.layerGroup([
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics'
+      }),
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, maxNativeZoom: 18
+      })
+    ])
+  };
+  let camadaAtual = localStorage.getItem('pd-camada') === 'satelite' ? 'satelite' : 'mapa';
+  camadas[camadaAtual].addTo(map);
+  const BotaoCamada = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const btn = L.DomUtil.create('button', 'layer-btn');
+      btn.type = 'button';
+      const rotulo = () => { btn.textContent = camadaAtual === 'mapa' ? 'Satélite' : 'Mapa'; };
+      rotulo();
+      L.DomEvent.disableClickPropagation(btn);
+      L.DomEvent.on(btn, 'click', () => {
+        map.removeLayer(camadas[camadaAtual]);
+        camadaAtual = camadaAtual === 'mapa' ? 'satelite' : 'mapa';
+        camadas[camadaAtual].addTo(map);
+        localStorage.setItem('pd-camada', camadaAtual);
+        rotulo();
+      });
+      return btn;
+    }
+  });
+  map.addControl(new BotaoCamada());
+
+  const Legenda = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd() {
+      const d = L.DomUtil.create('div', 'legenda');
+      d.innerHTML = '<i style="background:#2563eb;opacity:.75"></i>Terra alagada';
+      return d;
+    }
+  });
+  map.addControl(new Legenda());
+
+  // ---------- Estado ----------
+  let area = null;        // { nome, s, n, w, e, step, rows, cols }
+  let alts = null;        // Float32Array com a altitude de cada ponto (linha 0 = sul)
+  let alagado = null;     // Uint8Array: 1 = mar, 2 = terra alagada no nível atual
+  let overlay = null, contorno = null, carga = 0;
+
+  function status(texto, erro = false) {
+    $('status').textContent = texto;
+    $('status').classList.toggle('erro', erro);
+  }
+
+  function prepararArea(a) {
+    const rows = Math.max(2, Math.round((a.n - a.s) / a.step));
+    const cols = Math.max(2, Math.round((a.e - a.w) / a.step));
+    return { ...a, rows, cols, n: a.s + rows * a.step, e: a.w + cols * a.step };
+  }
+
+  const centro = (a, i) => {
+    const r = Math.floor(i / a.cols), c = i % a.cols;
+    return { lat: a.s + (r + 0.5) * a.step, lng: a.w + (c + 0.5) * a.step };
+  };
+
+  // ---------- Altitudes ----------
+  async function getJson(url, ms = 15000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Espera com contagem regressiva na tela (cancelada se outra área começar a carregar)
+  async function esperar(segundos, minhaCarga, texto) {
+    for (let s = segundos; s > 0; s--) {
+      if (minhaCarga !== carga) return;
+      status(texto.replace('{s}', s));
+      await sleep(1000);
+    }
+  }
+
+  // Lote de até 100 pontos. Open-Meteo primeiro. Ela limita cerca de 600 pontos por minuto:
+  // ao receber "limite atingido" (HTTP 429), espera o minuto virar e continua de onde parou.
+  // Se a Open-Meteo falhar de vez, usa a OpenTopoData. Altitude vazia (oceano) conta como mar (0 m).
+  let usarReserva = false;
+  async function altitudesLote(pts, minhaCarga, progresso) {
+    if (!usarReserva) {
+      const lat = pts.map(p => p.lat.toFixed(5)).join(',');
+      const lng = pts.map(p => p.lng.toFixed(5)).join(',');
+      for (let tentativa = 0; tentativa < 5; tentativa++) {
+        if (minhaCarga !== carga) return null;
+        let r = null;
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 15000);
+          r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`, { signal: ctrl.signal });
+          clearTimeout(timer);
+        } catch (e) { r = null; }
+        if (r && r.ok) {
+          const d = await r.json();
+          if (Array.isArray(d.elevation) && d.elevation.length === pts.length) return d.elevation.map(v => (typeof v === 'number' ? v : 0));
+        }
+        if (r && r.status === 429) {
+          await esperar(65, minhaCarga, `${progresso} Limite por minuto do serviço de altitude: continuando em {s} s. Só baixa uma vez; depois fica guardado.`);
+        } else {
+          await sleep(3000);
+        }
+      }
+      usarReserva = true;
+    }
+    const locs = pts.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+    const d = await getJson(`https://api.opentopodata.org/v1/srtm90m?locations=${locs}`);
+    await sleep(1100); // limite da OpenTopoData: 1 requisição por segundo
+    return d.results.map(r => (typeof r.elevation === 'number' ? r.elevation : 0));
+  }
+
+  const chaveCache = a => CACHE_PREFIXO + [a.s, a.n, a.w, a.e, a.step].map(v => v.toFixed(4)).join('_');
+
+  function lerCache(a) {
+    try {
+      const v = JSON.parse(localStorage.getItem(chaveCache(a)));
+      if (v && Array.isArray(v.alts) && v.alts.length === a.rows * a.cols) return Float32Array.from(v.alts);
+    } catch (e) {}
+    return null;
+  }
+
+  function gravarCache(a, valores) {
+    const chave = chaveCache(a);
+    const dados = JSON.stringify({ t: Date.now(), alts: Array.from(valores, v => Math.round(v * 10) / 10) });
+    // Guarda no máximo CACHE_MAX grades; apaga as mais antigas
+    const existentes = Object.keys(localStorage).filter(k => k.startsWith(CACHE_PREFIXO) && k !== chave)
+      .map(k => { try { return { k, t: JSON.parse(localStorage.getItem(k)).t || 0 }; } catch (e) { return { k, t: 0 }; } })
+      .sort((x, y) => y.t - x.t);
+    existentes.slice(CACHE_MAX - 1).forEach(x => localStorage.removeItem(x.k));
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      try { localStorage.setItem(chave, dados); return; }
+      catch (e) { const velho = existentes.pop(); if (!velho) return; localStorage.removeItem(velho.k); }
+    }
+  }
+
+  async function carregar(a) {
+    const minhaCarga = ++carga;
+    pararAnimacao();
+    area = prepararArea(a);
+    alts = null; alagado = null;
+    $('nivel').disabled = true; $('animar').disabled = true;
+    $('areaNome').textContent = area.nome;
+    const passoM = area.step * 111320;
+    $('areaGrade').textContent = `${area.cols} × ${area.rows} pontos · ~${passoM >= 1000 ? num(passoM / 1000, 1) + ' km' : Math.round(passoM) + ' m'} entre eles`;
+    $('areaPadrao').hidden = !!area.padrao;
+    localStorage.setItem('pd-sim-area', JSON.stringify(a));
+    limparResultado();
+
+    if (contorno) map.removeLayer(contorno);
+    if (overlay) { map.removeLayer(overlay); overlay = null; }
+    const limites = [[area.s, area.w], [area.n, area.e]];
+    contorno = L.rectangle(limites, { color: '#fde047', weight: 2, dashArray: '6 6', fill: false, interactive: false }).addTo(map);
+    map.fitBounds(limites, { padding: [10, 10] });
+
+    const total = area.rows * area.cols;
+    let valores = lerCache(area);
+    if (!valores) {
+      valores = new Float32Array(total);
+      $('barra').hidden = false;
+      usarReserva = false;
+      try {
+        for (let i = 0; i < total; i += 100) {
+          if (minhaCarga !== carga) return;
+          const lote = [];
+          for (let j = i; j < Math.min(total, i + 100); j++) lote.push(centro(area, j));
+          const progresso = `Baixando altitudes: ${i} de ${total} pontos.`;
+          status(progresso);
+          $('barraFill').style.width = `${Math.round(100 * i / total)}%`;
+          const res = await altitudesLote(lote, minhaCarga, progresso);
+          if (!res || minhaCarga !== carga) return;
+          res.forEach((v, k) => { valores[i + k] = v; });
+          if (!usarReserva) await sleep(300);
+        }
+      } catch (e) {
+        if (minhaCarga === carga) {
+          $('barra').hidden = true;
+          status('Não foi possível baixar as altitudes agora. Verifique a conexão e tente de novo em alguns minutos.', true);
+        }
+        return;
+      }
+      if (minhaCarga !== carga) return;
+      $('barraFill').style.width = '100%';
+      gravarCache(area, valores);
+    }
+    $('barra').hidden = true;
+    alts = valores;
+
+    const mar = alts.reduce((s, v) => s + (v <= 0 ? 1 : 0), 0);
+    if (!mar) {
+      status('Esta área não tem pontos de mar (altitude 0 m). O simulador precisa de um trecho de mar ou de rio ao nível do mar.', true);
+      return;
+    }
+    status(`Pronto. Mova o nível da água. ${mar} de ${total} pontos são mar.`);
+    $('nivel').disabled = false; $('animar').disabled = false;
+    simular();
+  }
+
+  // ---------- Simulação: banheira com conectividade (4 vizinhos) a partir dos pontos de mar ----------
+  function simular() {
+    if (!alts) return;
+    const nivel = Number($('nivel').value);
+    $('nivelTxt').textContent = `${num(nivel, nivel % 1 ? 1 : 0)} m`;
+    const { rows, cols } = area;
+    const N = rows * cols;
+    alagado = new Uint8Array(N);
+    const fila = new Int32Array(N);
+    let ini = 0, fim = 0;
+    for (let i = 0; i < N; i++) if (alts[i] <= 0) { alagado[i] = 1; fila[fim++] = i; }
+    while (ini < fim) {
+      const i = fila[ini++];
+      const r = Math.floor(i / cols), c = i % cols;
+      const viz = [r > 0 ? i - cols : -1, r < rows - 1 ? i + cols : -1, c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1];
+      for (const j of viz) {
+        if (j >= 0 && !alagado[j] && alts[j] < nivel) { alagado[j] = 2; fila[fim++] = j; }
+      }
+    }
+
+    // Área: cada ponto representa uma célula de passo × passo graus
+    let m2 = 0, pontos = 0, terra = 0;
+    const lado = area.step * 111320;
+    for (let i = 0; i < N; i++) {
+      if (alagado[i] === 1) continue;
+      terra++;
+      if (alagado[i] === 2) {
+        pontos++;
+        const lat = area.s + (Math.floor(i / cols) + 0.5) * area.step;
+        m2 += lado * lado * Math.cos(lat * Math.PI / 180);
+      }
+    }
+    $('areaAlagada').textContent = nivel === 0 ? '—' : (m2 < 1e6 ? `${num(m2 / 1e4, 0)} ha` : `${num(m2 / 1e6, 2)} km²`);
+    $('pontosAlagados').textContent = nivel === 0 ? '—' : `${pontos}`;
+    $('pctAlagada').textContent = nivel === 0 || !terra ? '—' : `${num(100 * pontos / terra, 1)} %`;
+    desenhar();
+  }
+
+  function desenhar() {
+    const { rows, cols } = area;
+    const cv = document.createElement('canvas');
+    cv.width = cols; cv.height = rows;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(cols, rows);
+    for (let i = 0; i < rows * cols; i++) {
+      if (alagado[i] !== 2) continue;
+      const r = Math.floor(i / cols), c = i % cols;
+      const k = ((rows - 1 - r) * cols + c) * 4; // linha 0 da grade é o sul; no desenho o sul fica embaixo
+      img.data[k] = 37; img.data[k + 1] = 99; img.data[k + 2] = 235; img.data[k + 3] = 190;
+    }
+    ctx.putImageData(img, 0, 0);
+    const url = cv.toDataURL();
+    if (overlay) overlay.setUrl(url);
+    else overlay = L.imageOverlay(url, [[area.s, area.w], [area.n, area.e]], { className: 'agua-overlay', interactive: false }).addTo(map);
+  }
+
+  function limparResultado() {
+    $('areaAlagada').textContent = '—';
+    $('pontosAlagados').textContent = '—';
+    $('pctAlagada').textContent = '—';
+  }
+
+  $('nivel').addEventListener('input', simular);
+
+  // ---------- Animação: sobe o nível de 0 até 30 m ----------
+  let animacao = null;
+  function pararAnimacao() {
+    if (animacao) { clearInterval(animacao); animacao = null; }
+    $('animar').textContent = 'Animar';
+  }
+  $('animar').addEventListener('click', () => {
+    if (animacao) { pararAnimacao(); return; }
+    const nivel = $('nivel');
+    if (Number(nivel.value) >= Number(nivel.max)) nivel.value = 0;
+    $('animar').textContent = 'Parar';
+    animacao = setInterval(() => {
+      nivel.value = Math.min(Number(nivel.max), Number(nivel.value) + 0.5);
+      simular();
+      if (Number(nivel.value) >= Number(nivel.max)) pararAnimacao();
+    }, 150);
+  });
+
+  // ---------- Toque no mapa: altitude do ponto da grade mais próximo ----------
+  map.on('click', e => {
+    if (!alts) return;
+    const { lat, lng } = e.latlng;
+    if (lat < area.s || lat > area.n || lng < area.w || lng > area.e) return;
+    const r = Math.min(area.rows - 1, Math.floor((lat - area.s) / area.step));
+    const c = Math.min(area.cols - 1, Math.floor((lng - area.w) / area.step));
+    const i = r * area.cols + c;
+    const v = alts[i];
+    const situacao = alagado[i] === 1 ? 'mar' : (alagado[i] === 2 ? 'alagado neste nível' : 'seco neste nível');
+    L.popup({ closeButton: false }).setLatLng(e.latlng)
+      .setContent(`<b>${num(v, 1)} m</b> · ${situacao}`).openOn(map);
+  });
+
+  // ---------- Escolha da área ----------
+  $('areaVisivel').addEventListener('click', () => {
+    const b = map.getBounds();
+    const spanLat = b.getNorth() - b.getSouth(), spanLng = b.getEast() - b.getWest();
+    if (spanLat > MAX_SPAN || spanLng > MAX_SPAN) {
+      status('A área visível é grande demais. Aproxime o mapa (no máximo uns 150 km de lado) e tente de novo.', true);
+      return;
+    }
+    const step = Math.max(0.001, Math.ceil(Math.max(spanLat, spanLng) / MAX_LADO * 10000) / 10000);
+    carregar({
+      nome: 'Área escolhida no mapa',
+      s: +b.getSouth().toFixed(4), n: +b.getNorth().toFixed(4),
+      w: +b.getWest().toFixed(4), e: +b.getEast().toFixed(4),
+      step
+    });
+  });
+  $('areaPadrao').addEventListener('click', () => carregar(PADRAO));
+
+  // Começa na última área usada (ou em Parnaíba)
+  let inicial = PADRAO;
+  try {
+    const salva = JSON.parse(localStorage.getItem('pd-sim-area'));
+    if (salva && [salva.s, salva.n, salva.w, salva.e, salva.step].every(isFinite)) inicial = salva;
+  } catch (e) {}
+  carregar(inicial);
+})();
+</script>
+</body>
+</html>

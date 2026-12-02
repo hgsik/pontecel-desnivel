@@ -20,8 +20,9 @@
 
   header { background: var(--teal); color: #fff; padding: calc(env(safe-area-inset-top) + 10px) 12px 10px; position: relative; z-index: 1000; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  header h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
-  .hbtn { background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 10px; padding: 6px 12px; font-size: .85rem; font-weight: 600; }
+  header h1 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+  .hbtns { display: flex; gap: 6px; }
+  .hbtn { background: rgba(255,255,255,.16); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 10px; padding: 6px 10px; font-size: .82rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
   .busca { display: flex; gap: 6px; margin-top: 8px; }
   .busca input { flex: 1; min-width: 0; border: 0; border-radius: 10px; padding: 9px 12px; font-size: .95rem; color: var(--ink); }
   .busca button { border: 0; border-radius: 10px; padding: 0 14px; background: var(--gold); color: var(--ink); font-weight: 700; font-size: .9rem; }
@@ -87,7 +88,10 @@
 <header>
   <div class="top">
     <h1>PonteCel Desnível</h1>
-    <button class="hbtn" id="histBtn" type="button">Histórico</button>
+    <div class="hbtns">
+      <a class="hbtn" href="simulador.html">Simulador</a>
+      <button class="hbtn" id="histBtn" type="button">Histórico</button>
+    </div>
   </div>
   <form class="busca" id="busca" autocomplete="off">
     <input id="q" type="search" placeholder="Buscar lugar ou endereço" enterkeyhint="search" aria-label="Buscar lugar ou endereço">
