@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             setGeolocationEnabled(true)
+            // Ignora o tamanho de fonte do sistema: com letra grande o painel não cabe e o mapa encolhe.
+            textZoom = 100
             allowFileAccess = false
             allowContentAccess = false
             val versao = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "1"
