@@ -18,8 +18,8 @@
   header { background: var(--teal); color: #fff; padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; }
   header h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
   header p { margin: 2px 0 0; font-size: .85rem; opacity: .9; }
-  #map { flex: 1; min-height: 45vh; }
-  .panel { background: #fff; padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); box-shadow: 0 -4px 16px rgba(0,0,0,.08); border-radius: 16px 16px 0 0; margin-top: -12px; position: relative; z-index: 500; }
+  #map { flex: 1; min-height: 38vh; }
+  .panel { background: #fff; padding: 14px 16px calc(env(safe-area-inset-bottom) + 14px); box-shadow: 0 -4px 16px rgba(0,0,0,.08); border-radius: 16px 16px 0 0; margin-top: -12px; position: relative; z-index: 500; max-height: 60vh; overflow-y: auto; }
   .steps { font-size: .9rem; color: var(--muted); margin: 0 0 10px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .card { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 12px; }
@@ -28,13 +28,25 @@
   .card.big { grid-column: 1 / -1; background: #ecfdf5; border-color: #a7f3d0; }
   .card.big strong { font-size: 1.8rem; color: var(--teal-dark); }
   .pt-a { color: #dc2626; } .pt-b { color: #2563eb; }
-  .actions { display: flex; gap: 10px; margin-top: 12px; }
-  button { flex: 1; border: 0; border-radius: 12px; padding: 12px; font-size: .95rem; font-weight: 600; cursor: pointer; }
-  #reset { background: #e5e7eb; color: var(--ink); }
+  .profile { margin-top: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 12px 8px; }
+  .profile[hidden] { display: none; }
+  .profile-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .profile-head small { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; }
+  .profile-head span { font-size: .8rem; color: var(--teal-dark); font-variant-numeric: tabular-nums; text-align: right; }
+  #chart { display: block; width: 100%; height: 120px; margin-top: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  #chart text { font: 10px system-ui, sans-serif; fill: var(--muted); }
+  .prof-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; color: var(--ink); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .prof-stats b { color: var(--teal-dark); }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  button { flex: 1; border: 0; border-radius: 12px; padding: 12px 8px; font-size: .9rem; font-weight: 600; cursor: pointer; }
+  #reset { background: #e5e7eb; color: var(--ink); flex: .7; }
   #locate { background: var(--teal); color: #fff; }
+  #share { background: #ecfdf5; color: var(--teal-dark); border: 1px solid #a7f3d0; }
   button:disabled { opacity: .5; cursor: default; }
   .note { font-size: .75rem; color: var(--muted); margin: 10px 0 0; line-height: 1.4; }
   .error { color: #b91c1c; font-size: .85rem; margin-top: 8px; min-height: 1em; }
+  .error.ok { color: var(--teal-dark); }
+  .layer-btn { background: #fff; color: var(--ink); border: 2px solid rgba(0,0,0,.2); border-radius: 8px; padding: 7px 10px; font: 600 .8rem system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
 </style>
 </head>
 <body>
@@ -57,37 +69,87 @@
     <div class="card"><small>Inclinação média</small><strong id="slope">—</strong></div>
   </div>
 
+  <div class="profile" id="profile" hidden>
+    <div class="profile-head"><small>Perfil de A até B</small><span id="profStatus"></span></div>
+    <svg id="chart" role="img" aria-label="Perfil de elevação entre A e B"></svg>
+    <div class="prof-stats" id="profStats"></div>
+  </div>
+
   <div class="error" id="error"></div>
 
   <div class="actions">
-    <button id="locate" type="button">Usar minha posição como A</button>
+    <button id="locate" type="button">Minha posição (A)</button>
+    <button id="share" type="button" disabled>Compartilhar</button>
     <button id="reset" type="button">Limpar</button>
   </div>
 
-  <p class="note">A altitude vem de um modelo de terreno (Copernicus DEM, cerca de 90 m de resolução) e representa o chão, não prédios ou árvores. A precisão costuma ficar entre 1 e 5 m. Requer internet.</p>
+  <p class="note">A altitude vem de um modelo de terreno (Copernicus DEM, cerca de 90 m de resolução) e representa o chão, não prédios ou árvores. A precisão costuma ficar entre 1 e 5 m. A subida e a descida acumuladas são aproximadas. Requer internet.</p>
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (() => {
   const R = 6371000;
+  const SITE = 'https://hgsik.github.io/pontecel-desnivel/';
   const map = L.map('map', { zoomControl: true }).setView([-15.78, -47.93], 5);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(map);
 
-  const state = { A: null, B: null, markers: { A: null, B: null } };
+  // Camadas: mapa de ruas (OpenStreetMap) e satélite (Esri World Imagery, com nomes por cima)
+  const camadas = {
+    mapa: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }),
+    satelite: L.layerGroup([
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, maxNativeZoom: 18,
+        attribution: 'Imagens &copy; Esri, Maxar, Earthstar Geographics'
+      }),
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, maxNativeZoom: 18
+      })
+    ])
+  };
+  let camadaAtual = localStorage.getItem('pd-camada') === 'satelite' ? 'satelite' : 'mapa';
+  camadas[camadaAtual].addTo(map);
+
+  const BotaoCamada = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const btn = L.DomUtil.create('button', 'layer-btn');
+      btn.type = 'button';
+      const rotulo = () => { btn.textContent = camadaAtual === 'mapa' ? 'Satélite' : 'Mapa'; };
+      rotulo();
+      L.DomEvent.disableClickPropagation(btn);
+      L.DomEvent.on(btn, 'click', () => {
+        map.removeLayer(camadas[camadaAtual]);
+        camadaAtual = camadaAtual === 'mapa' ? 'satelite' : 'mapa';
+        camadas[camadaAtual].addTo(map);
+        localStorage.setItem('pd-camada', camadaAtual);
+        rotulo();
+      });
+      return btn;
+    }
+  });
+  map.addControl(new BotaoCamada());
+
+  const state = { A: null, B: null, markers: { A: null, B: null }, result: null };
 
   const $ = id => document.getElementById(id);
-  const fmtM = v => (v === null || v === undefined) ? '—' : `${v.toFixed(1).replace('.', ',')} m`;
-  const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(2).replace('.', ',')} km` : `${m.toFixed(0)} m`;
+  const num = (v, casas) => v.toFixed(casas).replace('.', ',');
+  const fmtM = v => (v === null || v === undefined) ? '—' : `${num(v, 1)} m`;
+  const fmtDist = m => m >= 1000 ? `${num(m / 1000, 2)} km` : `${m.toFixed(0)} m`;
   const fmtSlope = (dh, d) => {
     if (dh === null || !d) return '—';
     const pct = (dh / d) * 100;
-    return `${pct >= 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')} %`;
+    return `${pct >= 0 ? '+' : ''}${num(pct, 1)} %`;
   };
-  const fmtDh = dh => dh === null ? '—' : `${dh >= 0 ? '+' : ''}${dh.toFixed(1).replace('.', ',')} m`;
+  const fmtDh = dh => dh === null ? '—' : `${dh >= 0 ? '+' : ''}${num(dh, 1)} m`;
+  const fmtCoord = p => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
+
+  function mensagem(texto, ok = false) {
+    $('error').textContent = texto;
+    $('error').classList.toggle('ok', ok);
+  }
 
   // Distância horizontal entre dois pontos (fórmula de Haversine)
   function haversine(a, b) {
@@ -98,7 +160,6 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
-  // Altitude do terreno via Open-Meteo (sem chave de API). Aceita vários pontos numa chamada.
   // Busca com tempo limite (evita ficar com "…" para sempre)
   async function getJson(url, ms = 10000) {
     const ctrl = new AbortController();
@@ -112,13 +173,13 @@
     }
   }
 
-  // Fonte 1: Open-Meteo. Fonte 2 (reserva): OpenTopoData (SRTM 90 m).
+  // Fonte 1: Open-Meteo. Fonte 2 (reserva): OpenTopoData (SRTM 90 m). Ambas aceitam até 100 pontos por chamada.
   async function fetchElevations(points) {
     try {
       const lat = points.map(p => p.lat.toFixed(5)).join(',');
       const lng = points.map(p => p.lng.toFixed(5)).join(',');
       const data = await getJson(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`);
-      if (!Array.isArray(data.elevation)) throw new Error('resposta inválida');
+      if (!Array.isArray(data.elevation) || data.elevation.length !== points.length) throw new Error('resposta inválida');
       return data.elevation;
     } catch (e1) {
       const locs = points.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
@@ -154,12 +215,160 @@
     }
   }
 
+  // ---------- Perfil de elevação entre A e B ----------
+  let prof = null;          // { pts: [{lat, lng, d, alt}], geom }
+  let profMarker = null;    // bolinha no mapa que acompanha o dedo no gráfico
+  let profLine = null;      // linha reta A–B no mapa
+
+  function clearProfile() {
+    prof = null;
+    $('profile').hidden = true;
+    $('chart').innerHTML = '';
+    $('profStats').innerHTML = '';
+    $('profStatus').textContent = '';
+    if (profMarker) { map.removeLayer(profMarker); profMarker = null; }
+    if (profLine) { map.removeLayer(profLine); profLine = null; }
+  }
+
+  // Pontos ao longo da linha A–B. O terreno tem ~90 m de resolução: amostrar mais denso que ~45 m não ajuda.
+  function samplesBetween(A, B) {
+    const d = haversine(A, B);
+    const n = Math.min(80, Math.max(10, Math.round(d / 45) + 1));
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      pts.push({ lat: A.lat + (B.lat - A.lat) * t, lng: A.lng + (B.lng - A.lng) * t, d: d * t, alt: null });
+    }
+    return pts;
+  }
+
+  function profileStats(pts) {
+    let up = 0, down = 0, hi = pts[0], lo = pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      const dz = pts[i].alt - pts[i - 1].alt;
+      if (dz > 0) up += dz; else down -= dz;
+      if (pts[i].alt > hi.alt) hi = pts[i];
+      if (pts[i].alt < lo.alt) lo = pts[i];
+    }
+    return { up, down, hi, lo };
+  }
+
+  async function loadProfile(mySeq) {
+    const { A, B } = state;
+    clearProfile();
+    $('profile').hidden = false;
+    $('profStatus').textContent = 'Carregando…';
+    profLine = L.polyline([[A.lat, A.lng], [B.lat, B.lng]], { color: '#fde047', weight: 4, opacity: .9, dashArray: '6 6', interactive: false }).addTo(map);
+    const pts = samplesBetween(A, B);
+    try {
+      const elevs = await fetchElevations(pts);
+      if (mySeq !== seq) return;
+      pts.forEach((p, i) => { p.alt = elevs[i]; });
+      if (pts.some(p => typeof p.alt !== 'number')) throw new Error('incompleto');
+      prof = { pts };
+      prof.stats = profileStats(pts);
+      $('profStatus').textContent = 'Toque no gráfico';
+      drawProfile();
+    } catch (e) {
+      if (mySeq === seq) { prof = null; $('profStatus').textContent = 'Perfil indisponível agora'; }
+    }
+  }
+
+  function drawProfile() {
+    const svg = $('chart');
+    if (!prof) { svg.innerHTML = ''; return; }
+    const W = svg.clientWidth || 300, H = 120, padL = 38, padR = 8, padT = 10, padB = 18;
+    const pts = prof.pts, total = pts[pts.length - 1].d || 1;
+    const alts = pts.map(p => p.alt);
+    const maxA = Math.max(...alts), minA = Math.min(...alts);
+    let lo = minA, hi = maxA;
+    if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
+    const folga = (hi - lo) * 0.1; lo -= folga; hi += folga;
+    const x = d => padL + (W - padL - padR) * d / total;
+    const y = a => padT + (H - padT - padB) * (1 - (a - lo) / (hi - lo));
+    prof.geom = { W, padL, padR, x, y, total };
+
+    const linha = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)},${y(p.alt).toFixed(1)}`).join('');
+    const area = `${linha}L${x(total).toFixed(1)},${H - padB}L${padL},${H - padB}Z`;
+    const first = pts[0], last = pts[pts.length - 1];
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.innerHTML = `
+      <line x1="${padL}" x2="${W - padR}" y1="${y(maxA)}" y2="${y(maxA)}" stroke="#e5e7eb" stroke-dasharray="3 3"/>
+      <line x1="${padL}" x2="${W - padR}" y1="${y(minA)}" y2="${y(minA)}" stroke="#e5e7eb" stroke-dasharray="3 3"/>
+      <text x="${padL - 4}" y="${y(maxA) + 3}" text-anchor="end">${Math.round(maxA)} m</text>
+      <text x="${padL - 4}" y="${y(minA) + 3}" text-anchor="end">${Math.round(minA)} m</text>
+      <path d="${area}" fill="#ccfbf1"/>
+      <path d="${linha}" fill="none" stroke="#0f766e" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="${x(first.d)}" cy="${y(first.alt)}" r="4" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="${x(last.d)}" cy="${y(last.alt)}" r="4" fill="#2563eb" stroke="#fff" stroke-width="1.5"/>
+      <text x="${padL}" y="${H - 4}">A</text>
+      <text x="${W - padR}" y="${H - 4}" text-anchor="end">B · ${fmtDist(total)}</text>
+      <g id="cursor" visibility="hidden">
+        <line id="curLine" y1="${padT}" y2="${H - padB}" stroke="#0b4f4a" stroke-width="1"/>
+        <circle id="curDot" r="4.5" fill="#fde047" stroke="#0b4f4a" stroke-width="1.5"/>
+      </g>`;
+
+    const s = prof.stats;
+    $('profStats').innerHTML =
+      `<span>Subida acum.: <b>+${num(s.up, 0)} m</b></span>` +
+      `<span>Descida acum.: <b>−${num(s.down, 0)} m</b></span>` +
+      `<span>Mais alto: <b>${fmtM(s.hi.alt)}</b></span>` +
+      `<span>Mais baixo: <b>${fmtM(s.lo.alt)}</b></span>`;
+  }
+
+  function showCursor(ev) {
+    if (!prof || !prof.geom) return;
+    const svg = $('chart');
+    const rect = svg.getBoundingClientRect();
+    const g = prof.geom;
+    const px = (ev.clientX - rect.left) * (g.W / rect.width);
+    const d = Math.min(g.total, Math.max(0, (px - g.padL) / (g.W - g.padL - g.padR) * g.total));
+    let p = prof.pts[0];
+    for (const q of prof.pts) if (Math.abs(q.d - d) < Math.abs(p.d - d)) p = q;
+    const cx = g.x(p.d), cy = g.y(p.alt);
+    $('cursor').setAttribute('visibility', 'visible');
+    $('curLine').setAttribute('x1', cx); $('curLine').setAttribute('x2', cx);
+    $('curDot').setAttribute('cx', cx); $('curDot').setAttribute('cy', cy);
+    $('profStatus').textContent = `${fmtDist(p.d)} de A · ${fmtM(p.alt)}`;
+    if (!profMarker) {
+      profMarker = L.circleMarker([p.lat, p.lng], { radius: 7, color: '#0b4f4a', weight: 2, fillColor: '#fde047', fillOpacity: 1, interactive: false }).addTo(map);
+    } else {
+      profMarker.setLatLng([p.lat, p.lng]);
+    }
+  }
+  $('chart').addEventListener('pointerdown', showCursor);
+  $('chart').addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse' || ev.buttons) showCursor(ev); });
+  window.addEventListener('resize', () => { if (prof) drawProfile(); });
+
+  // ---------- Endereço da medição (para abrir o mesmo par de pontos de um link) ----------
+  function updateHash() {
+    const { A, B } = state;
+    let h = '';
+    if (A) h += `a=${A.lat.toFixed(5)},${A.lng.toFixed(5)}`;
+    if (A && B) h += `&b=${B.lat.toFixed(5)},${B.lng.toFixed(5)}`;
+    try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch (e) {}
+  }
+
+  function readHash() {
+    const q = new URLSearchParams(location.hash.slice(1));
+    const parse = s => {
+      if (!s) return null;
+      const [lat, lng] = s.split(',').map(Number);
+      return (isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? { lat, lng, alt: null } : null;
+    };
+    return { A: parse(q.get('a')), B: parse(q.get('b')) };
+  }
+
   let busy = 0;
   let seq = 0;
   async function recalc() {
     const mySeq = ++seq;
     const { A, B } = state;
-    $('error').textContent = '';
+    mensagem('');
+    state.result = null;
+    $('share').disabled = true;
+    clearProfile();
+    updateHash();
 
     if (!A || !B) {
       $('altA').textContent = A ? '…' : '—';
@@ -172,7 +381,7 @@
         try {
           const [altA] = await fetchElevations([A]);
           if (mySeq === seq) { A.alt = altA; $('altA').textContent = fmtM(altA); }
-        } catch (e) { if (mySeq === seq) $('error').textContent = e.message; }
+        } catch (e) { if (mySeq === seq) mensagem(e.message); }
       }
       return;
     }
@@ -195,8 +404,11 @@
       $('dh').textContent = fmtDh(dh);
       $('dist').textContent = fmtDist(d);
       $('slope').textContent = fmtSlope(dh, d);
+      state.result = { d, dh };
+      $('share').disabled = false;
+      loadProfile(mySeq);
     } catch (e) {
-      if (mySeq === seq) $('error').textContent = e.message + ' Verifique a conexão e toque de novo.';
+      if (mySeq === seq) mensagem(e.message + ' Verifique a conexão e toque de novo.');
     } finally {
       busy--;
     }
@@ -219,18 +431,22 @@
 
   $('reset').addEventListener('click', () => {
     ['A', 'B'].forEach(k => { if (state.markers[k]) { map.removeLayer(state.markers[k]); state.markers[k] = null; } });
-    state.A = null; state.B = null;
+    state.A = null; state.B = null; state.result = null;
     seq++;
-    $('error').textContent = '';
+    clearProfile();
+    updateHash();
+    mensagem('');
+    $('share').disabled = true;
     $('altA').textContent = '—'; $('altB').textContent = '—';
     $('dh').textContent = '—'; $('dist').textContent = '—'; $('slope').textContent = '—';
     $('steps').textContent = 'Passo 1: toque no ponto A.';
   });
 
   $('locate').addEventListener('click', () => {
-    if (!navigator.geolocation) { $('error').textContent = 'GPS indisponível neste aparelho.'; return; }
-    $('error').textContent = '';
+    if (!navigator.geolocation) { mensagem('GPS indisponível neste aparelho.'); return; }
+    mensagem('Buscando sua posição…', true);
     navigator.geolocation.getCurrentPosition(pos => {
+      mensagem('');
       const latlng = L.latLng(pos.coords.latitude, pos.coords.longitude);
       map.setView(latlng, 16);
       state.B = null;
@@ -239,9 +455,61 @@
       setMarker('A', latlng);
       recalc();
     }, () => {
-      $('error').textContent = 'Não foi possível obter a sua posição. Verifique a permissão de localização.';
+      mensagem('Não foi possível obter a sua posição. Verifique a permissão de localização.');
     }, { enableHighAccuracy: true, timeout: 10000 });
   });
+
+  // ---------- Compartilhar ----------
+  function shareText() {
+    const { A, B, result } = state;
+    const linhas = [
+      'PonteCel Desnível',
+      `A: ${fmtCoord(A)} (${fmtM(A.alt)})`,
+      `B: ${fmtCoord(B)} (${fmtM(B.alt)})`,
+      `Desnível (B − A): ${fmtDh(result.dh)}`,
+      `Distância: ${fmtDist(result.d)}`,
+      `Inclinação média: ${fmtSlope(result.dh, result.d)}`
+    ];
+    if (prof && prof.stats) {
+      linhas.push(`Subida acumulada: +${num(prof.stats.up, 0)} m · Descida acumulada: −${num(prof.stats.down, 0)} m`);
+    }
+    linhas.push('', `Ver no mapa: ${SITE}#a=${A.lat.toFixed(5)},${A.lng.toFixed(5)}&b=${B.lat.toFixed(5)},${B.lng.toFixed(5)}`);
+    return linhas.join('\n');
+  }
+
+  $('share').addEventListener('click', async () => {
+    if (!state.result) return;
+    const texto = shareText();
+    // Dentro do app Android: a casca nativa abre a tela de compartilhar do sistema.
+    if (window.PonteCelAndroid && typeof window.PonteCelAndroid.postMessage === 'function') {
+      window.PonteCelAndroid.postMessage(texto);
+      return;
+    }
+    if (navigator.share) {
+      try { await navigator.share({ title: 'PonteCel Desnível', text: texto }); } catch (e) { /* cancelado */ }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(texto);
+      mensagem('Resultado copiado. Cole onde quiser.', true);
+    } catch (e) {
+      mensagem('Não foi possível compartilhar neste navegador.');
+    }
+  });
+
+  // Abriu de um link compartilhado: refaz a medição
+  (() => {
+    const { A, B } = readHash();
+    if (!A) return;
+    state.A = A; setMarker('A', L.latLng(A.lat, A.lng));
+    if (B) {
+      state.B = B; setMarker('B', L.latLng(B.lat, B.lng));
+      map.fitBounds(L.latLngBounds([[A.lat, A.lng], [B.lat, B.lng]]), { padding: [40, 40], maxZoom: 17 });
+    } else {
+      map.setView([A.lat, A.lng], 15);
+    }
+    recalc();
+  })();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});

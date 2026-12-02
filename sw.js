@@ -1,6 +1,6 @@
 // Service worker mínimo: cache da casca do app para abrir mais rápido.
 // As chamadas de mapa e de altitude sempre vão para a rede.
-const CACHE = 'pontecel-desnivel-v2';
+const CACHE = 'pontecel-desnivel-v3';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
