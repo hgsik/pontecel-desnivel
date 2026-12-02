@@ -21,6 +21,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.ServiceWorkerClientCompat
 import androidx.webkit.ServiceWorkerControllerCompat
@@ -72,7 +74,9 @@ class MainActivity : ComponentActivity() {
         setContentView(raiz)
 
         ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, insets ->
-            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            // Na tela cheia o mapa ocupa tudo, inclusive a área do furo da câmera.
+            val tipos = if (emTelaCheia) 0 else WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            val b = insets.getInsets(tipos)
             v.setPadding(b.left, b.top, b.right, 0)
             conteudo.setPadding(0, 0, 0, b.bottom)
             WindowInsetsCompat.CONSUMED
@@ -150,6 +154,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Botão "Tela cheia" do mapa: esconde a barra de status e a de navegação
+        // (deslizar da borda mostra de novo por um instante).
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(
+                web, "PonteCelTela", setOf("https://${WebViewAssetLoader.DEFAULT_DOMAIN}")
+            ) { _, mensagem, _, quadroPrincipal, _ ->
+                if (quadroPrincipal) telaCheia(mensagem.data == "1")
+            }
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (web.canGoBack()) web.goBack() else finish()
@@ -158,6 +172,20 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl("https://${WebViewAssetLoader.DEFAULT_DOMAIN}/web/index.html")
+    }
+
+    private var emTelaCheia = false
+
+    private fun telaCheia(ligar: Boolean) {
+        emTelaCheia = ligar
+        ViewCompat.requestApplyInsets(window.decorView)
+        val controle = WindowCompat.getInsetsController(window, window.decorView)
+        if (ligar) {
+            controle.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controle.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controle.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun temLocalizacao() =

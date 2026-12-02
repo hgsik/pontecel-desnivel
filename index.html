@@ -65,6 +65,11 @@
   .error.ok { color: var(--teal-dark); }
 
   .layer-btn { background: #fff; color: var(--ink); border: 2px solid rgba(0,0,0,.2); border-radius: 8px; padding: 7px 10px; font: 600 .8rem system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  body.cheia header, body.cheia .panel { display: none; }
+  #resumo { display: none; position: fixed; z-index: 1000; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 24px); background: rgba(255,255,255,.95); border-radius: 12px; padding: 9px 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); font-size: .9rem; text-align: center; font-variant-numeric: tabular-nums; }
+  body.cheia #resumo { display: block; }
+  body.cheia .leaflet-bottom { margin-bottom: calc(env(safe-area-inset-bottom) + 72px); }
+  #resumo b { color: var(--teal-dark); font-size: 1.05rem; }
   .rm-btn { border: 0; background: #fee2e2; color: #991b1b; border-radius: 8px; padding: 8px 10px; font-weight: 700; font-size: .85rem; }
 
   .sheet { position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; }
@@ -133,6 +138,8 @@
   <p class="note">A altitude vem de um modelo de terreno (Copernicus DEM, cerca de 90 m de resolução) e representa o chão, não prédios ou árvores. A precisão costuma ficar entre 1 e 5 m. A subida e a descida acumuladas são aproximadas. Requer internet.</p>
 </section>
 
+<div id="resumo" aria-live="polite">Toque no mapa para marcar o ponto A.</div>
+
 <div class="sheet" id="histSheet" hidden>
   <div class="sheet-box" role="dialog" aria-label="Histórico de medições">
     <div class="sheet-head"><b>Histórico</b><button class="link" id="histClose" type="button">Fechar</button></div>
@@ -188,6 +195,38 @@
     }
   });
   map.addControl(new BotaoCamada());
+
+  // ---------- Tela cheia: só o mapa e um resumo flutuante ----------
+  // Entra com um passo no histórico do navegador, para o botão voltar do celular sair da tela cheia.
+  const BotaoTela = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const btn = L.DomUtil.create('button', 'layer-btn');
+      btn.type = 'button';
+      btn.id = 'telaBtn';
+      btn.textContent = 'Tela cheia';
+      L.DomEvent.disableClickPropagation(btn);
+      L.DomEvent.on(btn, 'click', () => telaCheia(!document.body.classList.contains('cheia')));
+      return btn;
+    }
+  });
+  map.addControl(new BotaoTela());
+
+  function telaCheia(ligar, pelaNavegacao = false) {
+    if (ligar === document.body.classList.contains('cheia')) return;
+    document.body.classList.toggle('cheia', ligar);
+    $('telaBtn').textContent = ligar ? 'Sair da tela cheia' : 'Tela cheia';
+    // No app Android, esconde também as barras do sistema
+    if (window.PonteCelTela && typeof window.PonteCelTela.postMessage === 'function') window.PonteCelTela.postMessage(ligar ? '1' : '0');
+    setTimeout(() => map.invalidateSize(), 60);
+    if (ligar) history.pushState({ cheia: true }, '', location.href);
+    else if (!pelaNavegacao && history.state && history.state.cheia) history.back();
+  }
+  window.addEventListener('popstate', () => {
+    if (document.body.classList.contains('cheia')) telaCheia(false, true);
+    updateHash();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') telaCheia(false); });
 
   // pts: [{ lat, lng, alt, marker }] na ordem do trajeto (A, B, C…)
   const state = { pts: [], result: null, histId: null };
@@ -466,7 +505,7 @@
   // ---------- Endereço da medição (para reabrir o mesmo trajeto de um link) ----------
   function updateHash() {
     const h = state.pts.length ? 'p=' + state.pts.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(';') : '';
-    try { history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch (e) {}
+    try { history.replaceState(history.state, '', h ? '#' + h : location.pathname + location.search); } catch (e) {}
   }
 
   function readHash() {
@@ -504,6 +543,7 @@
     $('lblB').textContent = `Altitude ${ultima}`;
     $('lblDh').textContent = `Desnível (${ultima} − A)`;
     $('lblDist').textContent = n > 2 ? 'Distância total' : 'Distância';
+    $('resumo').textContent = n === 0 ? 'Toque no mapa para marcar o ponto A.' : (n === 1 ? 'Toque no mapa para marcar o ponto B.' : 'Calculando…');
 
     if (n < 2) {
       $('altA').textContent = n ? '…' : '—';
@@ -542,11 +582,15 @@
       $('dist').textContent = fmtDist(d);
       $('slope').textContent = fmtSlope(dh, d);
       state.result = { d, dh };
+      $('resumo').innerHTML = `Desnível (${letra(n - 1)} − A) <b>${fmtDh(dh)}</b> · ${fmtDist(d)} · ${fmtSlope(dh, d)}`;
       $('share').disabled = false;
       saveHistory();
       loadProfile(mySeq);
     } catch (e) {
-      if (mySeq === seq) mensagem(e.message + ' Verifique a conexão e toque de novo.');
+      if (mySeq === seq) {
+        mensagem(e.message + ' Verifique a conexão e toque de novo.');
+        $('resumo').textContent = e.message;
+      }
     }
   }
 

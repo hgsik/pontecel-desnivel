@@ -58,6 +58,13 @@
   .aviso b { display: block; margin-bottom: 2px; }
   .note { font-size: .74rem; color: var(--muted); margin: 10px 0 0; line-height: 1.4; }
   .layer-btn { background: #fff; color: var(--ink); border: 2px solid rgba(0,0,0,.2); border-radius: 8px; padding: 7px 10px; font: 600 .8rem system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  body.cheia header, body.cheia .panel { display: none; }
+  #flutuante { display: none; position: fixed; z-index: 1000; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 24px); background: rgba(255,255,255,.95); border-radius: 12px; padding: 8px 14px 4px; box-shadow: 0 2px 10px rgba(0,0,0,.25); font-size: .88rem; font-variant-numeric: tabular-nums; }
+  body.cheia #flutuante { display: block; }
+  body.cheia .leaflet-bottom { margin-bottom: calc(env(safe-area-inset-bottom) + 96px); }
+  #flutuante .linha { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #flutuante strong { color: var(--agua); font-size: 1.1rem; }
+  #flutuante input[type=range] { margin: 2px 0 0; }
   .legenda { background: rgba(255,255,255,.92); border-radius: 8px; padding: 6px 8px; font: .75rem system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
   .legenda i { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 5px; border-radius: 2px; }
 </style>
@@ -101,6 +108,11 @@
 
   <p class="note">Método "banheira" com conectividade: alaga só o terreno abaixo do nível escolhido que tem ligação com o mar. Não considera ondas, maré, velocidade da água, barreiras, construções ou defesas costeiras. As altitudes vêm de um modelo de terreno com cerca de 90 m de resolução e erro de 1 a 5 m, e a grade simplifica ainda mais. Toque no mapa para ver a altitude de um ponto.</p>
 </section>
+
+<div id="flutuante">
+  <div class="linha"><span>Nível <strong id="nivelTxt2">0 m</strong></span><span id="areaTxt2">—</span></div>
+  <input id="nivel2" type="range" min="0" max="30" step="0.5" value="0" disabled aria-label="Nível da água acima do mar">
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -151,6 +163,34 @@
     }
   });
   map.addControl(new BotaoCamada());
+
+  // ---------- Tela cheia: só o mapa e o controle de nível flutuante ----------
+  // Entra com um passo no histórico do navegador, para o botão voltar do celular sair da tela cheia.
+  const BotaoTela = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const btn = L.DomUtil.create('button', 'layer-btn');
+      btn.type = 'button';
+      btn.id = 'telaBtn';
+      btn.textContent = 'Tela cheia';
+      L.DomEvent.disableClickPropagation(btn);
+      L.DomEvent.on(btn, 'click', () => telaCheia(!document.body.classList.contains('cheia')));
+      return btn;
+    }
+  });
+  map.addControl(new BotaoTela());
+
+  function telaCheia(ligar, pelaNavegacao = false) {
+    if (ligar === document.body.classList.contains('cheia')) return;
+    document.body.classList.toggle('cheia', ligar);
+    $('telaBtn').textContent = ligar ? 'Sair da tela cheia' : 'Tela cheia';
+    if (window.PonteCelTela && typeof window.PonteCelTela.postMessage === 'function') window.PonteCelTela.postMessage(ligar ? '1' : '0');
+    setTimeout(() => map.invalidateSize(), 60);
+    if (ligar) history.pushState({ cheia: true }, '', location.href);
+    else if (!pelaNavegacao && history.state && history.state.cheia) history.back();
+  }
+  window.addEventListener('popstate', () => { if (document.body.classList.contains('cheia')) telaCheia(false, true); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') telaCheia(false); });
 
   const Legenda = L.Control.extend({
     options: { position: 'bottomleft' },
@@ -270,7 +310,8 @@
     pararAnimacao();
     area = prepararArea(a);
     alts = null; alagado = null;
-    $('nivel').disabled = true; $('animar').disabled = true;
+    habilitar(false);
+    $('areaTxt2').textContent = '—';
     $('areaNome').textContent = area.nome;
     const passoM = area.step * 111320;
     $('areaGrade').textContent = `${area.cols} × ${area.rows} pontos · ~${passoM >= 1000 ? num(passoM / 1000, 1) + ' km' : Math.round(passoM) + ' m'} entre eles`;
@@ -323,7 +364,7 @@
       return;
     }
     status(`Pronto. Mova o nível da água. ${mar} de ${total} pontos são mar.`);
-    $('nivel').disabled = false; $('animar').disabled = false;
+    habilitar(true);
     simular();
   }
 
@@ -331,7 +372,8 @@
   function simular() {
     if (!alts) return;
     const nivel = Number($('nivel').value);
-    $('nivelTxt').textContent = `${num(nivel, nivel % 1 ? 1 : 0)} m`;
+    $('nivelTxt').textContent = $('nivelTxt2').textContent = `${num(nivel, nivel % 1 ? 1 : 0)} m`;
+    $('nivel2').value = nivel;
     const { rows, cols } = area;
     const N = rows * cols;
     alagado = new Uint8Array(N);
@@ -362,6 +404,7 @@
     $('areaAlagada').textContent = nivel === 0 ? '—' : (m2 < 1e6 ? `${num(m2 / 1e4, 0)} ha` : `${num(m2 / 1e6, 2)} km²`);
     $('pontosAlagados').textContent = nivel === 0 ? '—' : `${pontos}`;
     $('pctAlagada').textContent = nivel === 0 || !terra ? '—' : `${num(100 * pontos / terra, 1)} %`;
+    $('areaTxt2').textContent = nivel === 0 ? 'Mova o nível' : `${$('areaAlagada').textContent} alagados`;
     desenhar();
   }
 
@@ -389,7 +432,12 @@
     $('pctAlagada').textContent = '—';
   }
 
+  function habilitar(ligar) {
+    $('nivel').disabled = $('nivel2').disabled = $('animar').disabled = !ligar;
+  }
+
   $('nivel').addEventListener('input', simular);
+  $('nivel2').addEventListener('input', () => { pararAnimacao(); $('nivel').value = $('nivel2').value; simular(); });
 
   // ---------- Animação: sobe o nível de 0 até 30 m ----------
   let animacao = null;
